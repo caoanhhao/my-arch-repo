@@ -5,10 +5,12 @@ checkupdates-with-aur
 claude-desktop-extra
 codex-desktop-git
 cwal-git
+deepseek-harness-desktop
 fcitx5-lotus
 fcitx5-lotus-debug
 filmcraft-bin
 gridcraft-bin
+hermes-agent-bin
 hyprgrass-meta
 hyprland-scratchpad-git
 hyprqt6engine
@@ -21,12 +23,14 @@ omniroute-bin
 openai-codex-bin
 opencode-bin
 openssl-1.1
+otf-geist-mono
 phinger-cursors
 python-lockfile
 reflector-rs
 sqlitestudio-bin
 stably-orca-bin
 vscodium-bin
+zalo-for-linux-bin
 zsh-auto-notify
 zsh-autosuggestions-git
 zsh-sudo-git

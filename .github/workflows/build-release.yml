@@ -8,7 +8,6 @@ on:
     paths-ignore:
       - '.github/**'
       - 'README.md'
-      - 'packages.txt'
   workflow_dispatch: {}
 
 permissions:
@@ -33,18 +32,137 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Scan directories and generate matrix
+      # Lấy PKGBUILD mới nhất từ upstream (cùng thứ tự ưu tiên với sync-aur.yml: CachyOS trước, AUR sau)
+      # để bản mới được build ngay, không phải chờ merge PR aur-sync.
+      - name: Fetch latest PKGBUILDs from CachyOS / AUR
+        run: |
+          set -uo pipefail
+
+          SOURCES="$RUNNER_TEMP/sources"
+          CACHYOS_TMP="$RUNNER_TEMP/cachyos-pkgbuilds"
+          AUR_TMP="$RUNNER_TEMP/aur-clone"
+          STATUS_DIR="$RUNNER_TEMP/refresh-status"
+          LOG_DIR="$RUNNER_TEMP/refresh-logs"
+          rm -rf "$SOURCES" "$CACHYOS_TMP" "$AUR_TMP" "$STATUS_DIR" "$LOG_DIR"
+          mkdir -p "$SOURCES" "$AUR_TMP" "$LOG_DIR" \
+            "$STATUS_DIR/updated" "$STATUS_DIR/unchanged" "$STATUS_DIR/repo-copy" "$STATUS_DIR/missing"
+
+          clone_with_retry() {
+            local url="$1" target="$2" attempt
+            for attempt in 1 2 3; do
+              rm -rf "$target"
+              if GIT_TERMINAL_PROMPT=0 git clone --depth=1 "$url" "$target"; then
+                return 0
+              fi
+              echo "Clone attempt $attempt/3 failed for $url"
+              if (( attempt < 3 )); then sleep 5; fi
+            done
+            return 1
+          }
+
+          # Copy $1 vào $SOURCES/$2, bỏ metadata VCS; thất bại nếu bản copy không có PKGBUILD.
+          stage_pkg() {
+            local src="$1" pkg="$2" dest="$SOURCES/$2"
+            rm -rf "$dest"
+            if mkdir -p "$dest" \
+              && rsync -a --exclude='.git' --exclude='.gitignore' "$src/" "$dest/" \
+              && [[ -f "$dest/PKGBUILD" ]]; then
+              return 0
+            fi
+            rm -rf "$dest"
+            return 1
+          }
+
+          use_repo_copy() {
+            local pkg="$1"
+            if [[ -f "$pkg/PKGBUILD" ]] && stage_pkg "$pkg" "$pkg"; then
+              touch "$STATUS_DIR/repo-copy/$pkg"
+            else
+              echo "::warning::$pkg has no usable PKGBUILD (upstream nor repository); it is skipped in this run."
+              touch "$STATUS_DIR/missing/$pkg"
+            fi
+          }
+
+          CACHYOS_OK=true
+          if ! clone_with_retry "https://github.com/CachyOS/CachyOS-PKGBUILDS.git" "$CACHYOS_TMP"; then
+            echo "::warning::CachyOS-PKGBUILDS could not be cloned; building from repository sources only so no package is silently replaced by an AUR version."
+            CACHYOS_OK=false
+          fi
+
+          declare -A listed=()
+          while IFS= read -r entry; do
+            pkg="${entry#local:}"
+            [[ -n "$pkg" && -z "${listed[$pkg]:-}" ]] || continue
+            listed["$pkg"]=1
+            (
+              if [[ "$entry" == local:* || "$CACHYOS_OK" != "true" ]]; then
+                use_repo_copy "$pkg"
+                exit 0
+              fi
+
+              upstream=$(find "$CACHYOS_TMP" -mindepth 1 -maxdepth 4 -type d -name "$pkg" -not -path "*/.git/*" -exec test -f '{}/PKGBUILD' ';' -print -quit 2>/dev/null)
+              if [[ -n "$upstream" ]]; then
+                echo "Using CachyOS-PKGBUILDS for $pkg"
+              elif clone_with_retry "https://aur.archlinux.org/${pkg}.git" "$AUR_TMP/$pkg"; then
+                echo "Using AUR for $pkg"
+                upstream="$AUR_TMP/$pkg"
+              fi
+
+              if [[ -z "$upstream" ]] || ! stage_pkg "$upstream" "$pkg"; then
+                echo "::warning::Cannot fetch upstream PKGBUILD for $pkg; falling back to the repository copy."
+                use_repo_copy "$pkg"
+                exit 0
+              fi
+
+              if [[ -d "$pkg" ]] && diff -rq -x '.git' -x '.gitignore' "$pkg" "$SOURCES/$pkg" >/dev/null 2>&1; then
+                touch "$STATUS_DIR/unchanged/$pkg"
+              else
+                echo "Upstream PKGBUILD differs from the repository copy for $pkg"
+                touch "$STATUS_DIR/updated/$pkg"
+              fi
+            ) > "$LOG_DIR/$pkg.log" 2>&1 &
+          done < <(sed 's/#.*//' packages.txt | awk '{print $1}' | grep -v '^$')
+          wait
+          # Thư mục không có trong packages.txt không được build (sync-aur.yml cũng sẽ xoá chúng).
+
+          shopt -s nullglob
+          for logfile in "$LOG_DIR"/*.log; do
+            echo "::group::Refresh log for $(basename "$logfile" .log)"
+            cat "$logfile"
+            echo "::endgroup::"
+          done
+
+          list_status() {
+            local files=( "$STATUS_DIR/$1"/* ) out=() f
+            for f in "${files[@]}"; do out+=("$(basename "$f")"); done
+            echo "${out[*]:-none}"
+          }
+          {
+            echo "### PKGBUILD refresh"
+            echo "- Upstream newer than repository: $(list_status updated)"
+            echo "- Same as repository: $(list_status unchanged)"
+            echo "- Repository copy used: $(list_status repo-copy)"
+            echo "- Skipped (no PKGBUILD): $(list_status missing)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          tar -czf "$RUNNER_TEMP/pkgbuild-sources.tar.gz" -C "$SOURCES" .
+
+      - name: Upload refreshed PKGBUILD sources
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkgbuild-sources
+          path: ${{ runner.temp }}/pkgbuild-sources.tar.gz
+          retention-days: 1
+
+      - name: Generate matrix
         id: set-matrix
         run: |
           set -euo pipefail
           pkgs=()
-          for dir in */ ; do
+          for dir in "$RUNNER_TEMP/sources"/*/ ; do
             dir="${dir%/}"
-            case "$dir" in
-              .github|cache|output) continue ;;
-            esac
             if [[ -f "$dir/PKGBUILD" ]]; then
-              pkgs+=("$dir")
+              pkgs+=("$(basename "$dir")")
             fi
           done
 
@@ -113,6 +231,21 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
+
+      - name: Download refreshed PKGBUILD sources
+        uses: actions/download-artifact@v8
+        with:
+          name: pkgbuild-sources
+          path: /tmp/pkgbuild-sources
+
+      - name: Replace package sources with the refreshed copy
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          tar -xzf /tmp/pkgbuild-sources/pkgbuild-sources.tar.gz -C /tmp/pkgbuild-sources "./$PKG"
+          rm -rf "$PKG"
+          mv "/tmp/pkgbuild-sources/$PKG" "$PKG"
 
       - name: Fix workspace ownership for build user
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
