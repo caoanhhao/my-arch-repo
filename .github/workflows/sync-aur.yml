@@ -40,10 +40,9 @@ jobs:
           STATUS_DIR="/tmp/sync-status"
           AUR_TMP="/tmp/aur-clone"
           LOG_DIR="/tmp/sync-logs"
-          CACHYOS_TMP="/tmp/cachyos-pkgbuilds"
           STAGE_ROOT="$PWD/.sync-staging"
 
-          rm -rf "$STATUS_DIR" "$AUR_TMP" "$LOG_DIR" "$CACHYOS_TMP" "$STAGE_ROOT"
+          rm -rf "$STATUS_DIR" "$AUR_TMP" "$LOG_DIR" "$STAGE_ROOT"
           mkdir -p "$STATUS_DIR/synced" "$STATUS_DIR/failed" "$STATUS_DIR/skipped" "$AUR_TMP" "$LOG_DIR" "$STAGE_ROOT"
 
           clone_with_retry() {
@@ -90,12 +89,6 @@ jobs:
             return 0
           }
 
-          echo "Cloning CachyOS-PKGBUILDS repository..."
-          if ! clone_with_retry "https://github.com/CachyOS/CachyOS-PKGBUILDS.git" "$CACHYOS_TMP"; then
-            echo "::error::CachyOS-PKGBUILDS could not be cloned; aborting so no package is silently replaced by an AUR version."
-            exit 1
-          fi
-
           mapfile -t VALID_PKGS < <(sed 's/#.*//' packages.txt | awk '{print $1}' | grep -v '^$' | sed 's/^local://')
           REMOVED=()
 
@@ -129,22 +122,8 @@ jobs:
               fi
 
               pkg="$pkg_entry"
-              
-              echo "Checking CachyOS-PKGBUILDS for $pkg..."
-              cachyos_dir=$(find "$CACHYOS_TMP" -mindepth 1 -maxdepth 4 -type d -name "$pkg" -not -path "*/.git/*" -exec test -f '{}/PKGBUILD' ';' -print -quit 2>/dev/null)
 
-              if [[ -n "$cachyos_dir" ]]; then
-                echo "Found $pkg in CachyOS-PKGBUILDS"
-                echo "Syncing files for $pkg from CachyOS"
-                if ! sync_pkg_tree "$cachyos_dir" "$pkg"; then
-                  touch "$STATUS_DIR/failed/$pkg"
-                  exit 0
-                fi
-                touch "$STATUS_DIR/synced/$pkg"
-                exit 0
-              fi
-
-              echo "Not found in CachyOS. Cloning $pkg from AUR..."
+              echo "Cloning $pkg from AUR..."
               clone_pkg_dir="$AUR_TMP/$pkg"
 
               if ! clone_with_retry "https://aur.archlinux.org/${pkg}.git" "$clone_pkg_dir"; then
@@ -194,7 +173,7 @@ jobs:
 
           find . -mindepth 2 -name ".gitignore" -delete
           find . -mindepth 2 -name ".git" -exec rm -rf {} +
-          rm -rf "$STATUS_DIR" "$AUR_TMP" "$LOG_DIR" "$CACHYOS_TMP"
+          rm -rf "$STATUS_DIR" "$AUR_TMP" "$LOG_DIR"
 
           echo "synced=${SYNCED[*]:-}" >> "$GITHUB_OUTPUT"
           echo "failed=${FAILED[*]:-}" >> "$GITHUB_OUTPUT"
@@ -215,9 +194,9 @@ jobs:
           title: 'AUR sync: cập nhật và dọn dẹp source packages'
           labels: aur-sync
           body: |
-            ### 🔄 AUR / CachyOS Synchronization Report
+            ### 🔄 AUR Synchronization Report
 
-            Hệ thống tự động đã thực hiện kiểm tra và đồng bộ hóa các gói từ CachyOS và AUR.
+            Hệ thống tự động đã thực hiện kiểm tra và đồng bộ hóa các gói từ AUR của Arch Linux.
 
             | Trạng thái | Gói phần mềm |
             | :--- | :--- |

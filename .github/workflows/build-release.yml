@@ -32,18 +32,17 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Lấy PKGBUILD mới nhất từ upstream (cùng thứ tự ưu tiên với sync-aur.yml: CachyOS trước, AUR sau)
-      # để bản mới được build ngay, không phải chờ merge PR aur-sync.
-      - name: Fetch latest PKGBUILDs from CachyOS / AUR
+      # Lấy PKGBUILD mới nhất từ AUR của Arch Linux để bản mới được build ngay,
+      # không phải chờ merge PR aur-sync.
+      - name: Fetch latest PKGBUILDs from the Arch Linux AUR
         run: |
           set -uo pipefail
 
           SOURCES="$RUNNER_TEMP/sources"
-          CACHYOS_TMP="$RUNNER_TEMP/cachyos-pkgbuilds"
           AUR_TMP="$RUNNER_TEMP/aur-clone"
           STATUS_DIR="$RUNNER_TEMP/refresh-status"
           LOG_DIR="$RUNNER_TEMP/refresh-logs"
-          rm -rf "$SOURCES" "$CACHYOS_TMP" "$AUR_TMP" "$STATUS_DIR" "$LOG_DIR"
+          rm -rf "$SOURCES" "$AUR_TMP" "$STATUS_DIR" "$LOG_DIR"
           mkdir -p "$SOURCES" "$AUR_TMP" "$LOG_DIR" \
             "$STATUS_DIR/updated" "$STATUS_DIR/unchanged" "$STATUS_DIR/repo-copy" "$STATUS_DIR/missing"
 
@@ -83,33 +82,20 @@ jobs:
             fi
           }
 
-          CACHYOS_OK=true
-          if ! clone_with_retry "https://github.com/CachyOS/CachyOS-PKGBUILDS.git" "$CACHYOS_TMP"; then
-            echo "::warning::CachyOS-PKGBUILDS could not be cloned; building from repository sources only so no package is silently replaced by an AUR version."
-            CACHYOS_OK=false
-          fi
-
           declare -A listed=()
           while IFS= read -r entry; do
             pkg="${entry#local:}"
             [[ -n "$pkg" && -z "${listed[$pkg]:-}" ]] || continue
             listed["$pkg"]=1
             (
-              if [[ "$entry" == local:* || "$CACHYOS_OK" != "true" ]]; then
+              if [[ "$entry" == local:* ]]; then
                 use_repo_copy "$pkg"
                 exit 0
               fi
 
-              upstream=$(find "$CACHYOS_TMP" -mindepth 1 -maxdepth 4 -type d -name "$pkg" -not -path "*/.git/*" -exec test -f '{}/PKGBUILD' ';' -print -quit 2>/dev/null)
-              if [[ -n "$upstream" ]]; then
-                echo "Using CachyOS-PKGBUILDS for $pkg"
-              elif clone_with_retry "https://aur.archlinux.org/${pkg}.git" "$AUR_TMP/$pkg"; then
-                echo "Using AUR for $pkg"
-                upstream="$AUR_TMP/$pkg"
-              fi
-
-              if [[ -z "$upstream" ]] || ! stage_pkg "$upstream" "$pkg"; then
-                echo "::warning::Cannot fetch upstream PKGBUILD for $pkg; falling back to the repository copy."
+              if ! clone_with_retry "https://aur.archlinux.org/${pkg}.git" "$AUR_TMP/$pkg" \
+                || ! stage_pkg "$AUR_TMP/$pkg" "$pkg"; then
+                echo "::warning::Cannot fetch the AUR PKGBUILD for $pkg; falling back to the repository copy."
                 use_repo_copy "$pkg"
                 exit 0
               fi
@@ -117,7 +103,7 @@ jobs:
               if [[ -d "$pkg" ]] && diff -rq -x '.git' -x '.gitignore' "$pkg" "$SOURCES/$pkg" >/dev/null 2>&1; then
                 touch "$STATUS_DIR/unchanged/$pkg"
               else
-                echo "Upstream PKGBUILD differs from the repository copy for $pkg"
+                echo "AUR PKGBUILD differs from the repository copy for $pkg"
                 touch "$STATUS_DIR/updated/$pkg"
               fi
             ) > "$LOG_DIR/$pkg.log" 2>&1 &
@@ -139,7 +125,7 @@ jobs:
           }
           {
             echo "### PKGBUILD refresh"
-            echo "- Upstream newer than repository: $(list_status updated)"
+            echo "- AUR newer than repository: $(list_status updated)"
             echo "- Same as repository: $(list_status unchanged)"
             echo "- Repository copy used: $(list_status repo-copy)"
             echo "- Skipped (no PKGBUILD): $(list_status missing)"
