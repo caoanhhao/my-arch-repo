@@ -1,6 +1,6 @@
 pkgbase = openai-codex-bin
 	pkgdesc = Arch Linux package for OpenAI's Codex CLI - Auto Updated
-	pkgver = 0.164.0
+	pkgver = 0.174.0
 	pkgrel = 1
 	url = https://github.com/openai/codex
 	arch = x86_64
@@ -17,9 +17,9 @@ pkgbase = openai-codex-bin
 	replaces = openai-codex-autoup-bin
 	options = !strip
 	options = !debug
-	source_x86_64 = codex-package-0.164.0-x86_64.tar.gz::https://github.com/openai/codex/releases/download/rust-v0.164.0/codex-package-x86_64-unknown-linux-musl.tar.gz
-	sha256sums_x86_64 = 3ec55053109608d5038f7e50750f7d25f768dfd740fef071aa710e2559b63aac
-	source_aarch64 = codex-package-0.164.0-aarch64.tar.gz::https://github.com/openai/codex/releases/download/rust-v0.164.0/codex-package-aarch64-unknown-linux-musl.tar.gz
-	sha256sums_aarch64 = 5918add6c7e9cf1e14a9af1b4c0f4bf1d24a43903faac26df5dc4c019ea91bd5
+	source_x86_64 = codex-package-0.174.0-x86_64.tar.gz::https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-package-x86_64-unknown-linux-musl.tar.gz
+	sha256sums_x86_64 = c354d08714521549f1b7f68de00c1eceab1672ef621f421e803ba056a7a51013
+	source_aarch64 = codex-package-0.174.0-aarch64.tar.gz::https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-package-aarch64-unknown-linux-musl.tar.gz
+	sha256sums_aarch64 = 9f1bb312a958178ac3e08a1cadb39a9f1a7eaa8db49de69108e53c4500a5e90a
 
 pkgname = openai-codex-bin

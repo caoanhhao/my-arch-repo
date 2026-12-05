@@ -4,8 +4,8 @@
 # (repository is being renamed to claude-desktop-extra; the old URL redirects)
 
 pkgname=claude-desktop-extra
-pkgver=3.6556.2
-pkgrel=5
+pkgver=18.35363.2
+pkgrel=1
 pkgdesc="Claude Desktop (official Linux build) with extra features: Computer Use, custom themes, multi-profile, Quick Entry - for distros upstream does not ship"
 arch=('x86_64' 'aarch64')
 url="https://github.com/patrickjaja/claude-desktop-extra"
@@ -58,10 +58,10 @@ install="$pkgname.install"
 # claude-desktop/ (Electron runtime + resources/app.asar already patched + our CU
 # bridges under resources/), plus launcher/, icons/, and copyright. No separate
 # Electron zip source.
-source_x86_64=("claude-desktop-${pkgver}-${pkgrel}-linux.tar.gz::https://github.com/patrickjaja/claude-desktop-extra/releases/download/v3.6556.2-5/claude-desktop-3.6556.2-linux.tar.gz")
-sha256sums_x86_64=('6b0c0cb2bb9d7f71707ddb2ce7f1590e4289b46a281adb483724d117123b936a')
-source_aarch64=("claude-desktop-${pkgver}-${pkgrel}-linux-aarch64.tar.gz::https://github.com/patrickjaja/claude-desktop-extra/releases/download/v3.6556.2-5/claude-desktop-3.6556.2-linux-aarch64.tar.gz")
-sha256sums_aarch64=('7c42531807280804fece44a59207194595ba9c224ae837c298ed2686d95534fe')
+source_x86_64=("claude-desktop-${pkgver}-${pkgrel}-linux.tar.gz::https://github.com/patrickjaja/claude-desktop-extra/releases/download/v18.35363.2/claude-desktop-18.35363.2-linux.tar.gz")
+sha256sums_x86_64=('7b356ae17640bc69906cd56b146b5405cc7e4a7627db6f74eba2196d45ece89d')
+source_aarch64=("claude-desktop-${pkgver}-${pkgrel}-linux-aarch64.tar.gz::https://github.com/patrickjaja/claude-desktop-extra/releases/download/v18.35363.2/claude-desktop-18.35363.2-linux-aarch64.tar.gz")
+sha256sums_aarch64=('6dfb681eab9c4233a7eb3106c7139ec09061115e679e636f922e5857a3e6f1ca')
 options=('!strip' '!emptydirs')
 
 package() {
@@ -70,8 +70,8 @@ package() {
     # Install the official Claude Desktop tree VERBATIM (from the tarball's
     # claude-desktop/ dir): the Electron runtime (binary, chrome-sandbox, .so
     # files, paks, Chromium locales, snapshots), resources/ with our patched
-    # app.asar + app.asar.unpacked + upstream app resources (ion-dist, virtiofsd,
-    # locale JSONs, cowork-linux-helper) + our CU bridges. The tree is verbatim
+    # app.asar + app.asar.unpacked + upstream app resources (ion-dist.asar, virtiofsd,
+    # cowork-linux-helper; locale JSONs live inside app.asar) + our CU bridges. The tree is verbatim
     # except: the Electron entrypoint is ALREADY renamed to "claude", app.asar is
     # our patched build, and the CU bridges are added. Electron auto-loads the
     # exe-adjacent resources/app.asar (OnlyLoadAppFromAsar fuse), so no resources/
@@ -122,7 +122,7 @@ package() {
 Name=Claude
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
-Keywords=AI;Chat;Assistant;Claude;Code;LLM;
+Keywords=AI;Chat;Assistant;Code;LLM;
 Exec=claude-desktop %U
 Icon=claude-desktop
 Type=Application
@@ -184,6 +184,26 @@ EOF
         return 1
     fi
     install -pDm644 "$_mime" "$pkgdir/usr/share/mime/packages/com.anthropic.Claude.xml"
+
+    # Opt-in TPM access (cloud Cowork / Dispatch Computer Use) and KVM access
+    # (local Cowork VM): the rules, the vhost_vsock modules-load file and their
+    # root helpers stay disabled inside the tree; the helpers' polkit actions are
+    # package files so pkexec shows our prompts. The .install hook does not touch them.
+    local _udev="$pkgdir/usr/lib/claude-desktop/resources/linux-udev"
+    local _policy=io.github.patrickjaja.claude-desktop-extra.tpm-access.policy
+    local _kvm_policy=io.github.patrickjaja.claude-desktop-extra.kvm-access.policy
+    for _f in 70-claude-desktop-extra-tpm.rules cdb-tpm-access "$_policy" \
+            70-claude-desktop-extra-kvm.rules claude-desktop-extra-vsock.conf cdb-kvm-access "$_kvm_policy"; do
+        if [ ! -f "$_udev/$_f" ]; then
+            echo "ERROR: resources/linux-udev/$_f missing from the tarball - rebuild it" >&2
+            return 1
+        fi
+    done
+    chmod 755 "$_udev" "$_udev/cdb-tpm-access" "$_udev/cdb-kvm-access"
+    chmod 644 "$_udev/70-claude-desktop-extra-tpm.rules" "$_udev/$_policy" \
+        "$_udev/70-claude-desktop-extra-kvm.rules" "$_udev/claude-desktop-extra-vsock.conf" "$_udev/$_kvm_policy"
+    install -pDm644 "$_udev/$_policy" "$pkgdir/usr/share/polkit-1/actions/$_policy"
+    install -pDm644 "$_udev/$_kvm_policy" "$pkgdir/usr/share/polkit-1/actions/$_kvm_policy"
 
     # Upstream license notice (the official .deb's usr/share/doc copyright file,
     # placed at the tarball root by scripts/build-patched-tarball.sh).
